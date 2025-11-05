@@ -3,16 +3,22 @@ package com.pixelrabbit.weather
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.pixelrabbit.weather.data.model.WeatherResponse
 import com.pixelrabbit.weather.di.AppModule
 import com.pixelrabbit.weather.presentation.state.WeatherState
@@ -50,12 +56,28 @@ fun WeatherScreen(viewModel: WeatherViewModel) {
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator()
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(64.dp),
+                        strokeWidth = 4.dp
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = "Загрузка погоды...",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
+
         is WeatherState.Success -> {
-            WeatherContent(weatherData = state.weatherData)
+            WeatherContent(
+                weatherData = state.weatherData,
+                onRefresh = { viewModel.loadWeatherData() }
+            )
         }
+
         is WeatherState.Error -> {
             ErrorScreen(
                 message = state.message,
@@ -66,33 +88,75 @@ fun WeatherScreen(viewModel: WeatherViewModel) {
 }
 
 @Composable
-fun WeatherContent(weatherData: WeatherResponse) {
+fun WeatherContent(weatherData: WeatherResponse, onRefresh: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp)
     ) {
-        // Current Weather
+        LocationHeader(
+            location = "${weatherData.location.name}, ${weatherData.location.country}",
+            onRefresh = onRefresh
+        )
+
         CurrentWeatherSection(weatherData)
         Spacer(modifier = Modifier.height(24.dp))
 
-        // Hourly Forecast
         HourlyForecastSection(weatherData.forecast.forecastDays.first().hours)
         Spacer(modifier = Modifier.height(24.dp))
 
-        // 3-Day Forecast
         ThreeDayForecastSection(weatherData.forecast.forecastDays)
+
+        Spacer(modifier = Modifier.height(32.dp))
+    }
+}
+
+@Composable
+fun LocationHeader(location: String, onRefresh: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column {
+            Text(
+                text = "Погода",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = location,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        IconButton(
+            onClick = onRefresh,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(MaterialTheme.shapes.medium)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Refresh,
+                contentDescription = "Обновить",
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
     }
 }
 
 @Composable
 fun CurrentWeatherSection(weatherData: WeatherResponse) {
     val current = weatherData.current
-    val location = weatherData.location
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
     ) {
         Column(
@@ -101,50 +165,64 @@ fun CurrentWeatherSection(weatherData: WeatherResponse) {
                 .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Location
             Text(
-                text = "${location.name}, ${location.country}",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Medium
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Temperature
-            Text(
-                text = "${current.tempC.toInt()}°C",
-                style = MaterialTheme.typography.displayMedium,
+                text = "${current.tempC.toInt()}°",
+                style = MaterialTheme.typography.displayLarge,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 72.sp
             )
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Weather Condition
-            Text(
-                text = current.condition.text,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = getWeatherEmoji(current.condition.text),
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.padding(end = 8.dp)
+                )
+                Text(
+                    text = translateCondition(current.condition.text),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Additional Info
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                WeatherInfoItem(
-                    title = "Feels like",
-                    value = "${current.feelsLikeC.toInt()}°C"
+                WeatherDetailCard(
+                    title = "Ощущается",
+                    value = "${current.feelsLikeC.toInt()}°",
+                    emoji = "🌡️"
                 )
-                WeatherInfoItem(
-                    title = "Humidity",
-                    value = "${current.humidity}%"
+                WeatherDetailCard(
+                    title = "Влажность",
+                    value = "${current.humidity}%",
+                    emoji = "💧"
                 )
-                WeatherInfoItem(
-                    title = "Wind",
-                    value = "${current.windKph.toInt()} km/h"
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                WeatherDetailCard(
+                    title = "Ветер",
+                    value = "${current.windKph.toInt()} км/ч",
+                    emoji = "💨"
+                )
+                WeatherDetailCard(
+                    title = "Давление",
+                    value = "1013 гПа",
+                    emoji = "🌡️"
                 )
             }
         }
@@ -152,28 +230,45 @@ fun CurrentWeatherSection(weatherData: WeatherResponse) {
 }
 
 @Composable
-fun WeatherInfoItem(title: String, value: String) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally
+fun WeatherDetailCard(title: String, value: String, emoji: String) {
+    Card(
+        modifier = Modifier
+            .height(100.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = emoji,
+                style = MaterialTheme.typography.titleLarge
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 
 @Composable
 fun HourlyForecastSection(hours: List<WeatherResponse.Hour>) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
     ) {
         Column(
@@ -182,9 +277,9 @@ fun HourlyForecastSection(hours: List<WeatherResponse.Hour>) {
                 .padding(16.dp)
         ) {
             Text(
-                text = "Hourly Forecast",
+                text = "Почасовой прогноз",
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Bold
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -193,42 +288,144 @@ fun HourlyForecastSection(hours: List<WeatherResponse.Hour>) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(20.dp)
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 hours.take(12).forEach { hour ->
                     HourlyForecastItem(hour = hour)
                 }
             }
+
+            Spacer(modifier = Modifier.height(24.dp))
+            Text(
+                text = "Температура в течение дня",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(bottom = 12.dp)
+            )
+
+            TemperatureChart(hours.take(12))
         }
     }
 }
 
 @Composable
 fun HourlyForecastItem(hour: WeatherResponse.Hour) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.width(60.dp)
+    Card(
+        modifier = Modifier.width(80.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
+        Column(
+            modifier = Modifier
+                .padding(12.dp)
+                .fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = formatTime(hour.time),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = getWeatherEmoji(hour.condition.text),
+                style = MaterialTheme.typography.titleLarge
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Text(
+                text = "${hour.tempC.toInt()}°",
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Bold
+            )
+
+            Text(
+                text = translateCondition(hour.condition.text),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 2
+            )
+        }
+    }
+}
+
+@Composable
+fun TemperatureChart(hours: List<WeatherResponse.Hour>) {
+    val temperatures = hours.map { it.tempC.toInt() }
+    val maxTemp = temperatures.maxOrNull() ?: 0
+    val minTemp = temperatures.minOrNull() ?: 0
+
+    Column {
         Text(
-            text = formatTime(hour.time),
+            text = "График температуры (°C)",
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            modifier = Modifier.padding(bottom = 8.dp)
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(100.dp)
+                .horizontalScroll(rememberScrollState())
+                .background(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.1f),
+                    shape = MaterialTheme.shapes.small
+                )
+                .padding(vertical = 8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            ) {
+                hours.forEachIndexed { index, hour ->
+                    val temp = hour.tempC.toInt()
+                    val height = (temp - minTemp + 5).coerceAtLeast(10) // Минимальная высота
 
-        // Weather icon (using text as emoji)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .width(35.dp)
+                            .padding(horizontal = 2.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(25.dp)
+                                .height(height.dp)
+                                .background(
+                                    color = MaterialTheme.colorScheme.primary,
+                                    shape = MaterialTheme.shapes.small
+                                )
+                        )
+
+                        Text(
+                            text = "$temp°",
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+
+                        if (index % 3 == 0) {
+                            Text(
+                                text = formatTime(hour.time),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 9.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         Text(
-            text = getWeatherEmoji(hour.condition.text),
-            style = MaterialTheme.typography.titleMedium
-        )
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        Text(
-            text = "${hour.tempC.toInt()}°",
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium
+            text = "← прокрутите →",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+            textAlign = TextAlign.Center
         )
     }
 }
@@ -236,7 +433,9 @@ fun HourlyForecastItem(hour: WeatherResponse.Hour) {
 @Composable
 fun ThreeDayForecastSection(forecastDays: List<WeatherResponse.ForecastDay>) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
     ) {
         Column(
@@ -245,19 +444,18 @@ fun ThreeDayForecastSection(forecastDays: List<WeatherResponse.ForecastDay>) {
                 .padding(16.dp)
         ) {
             Text(
-                text = "3-Day Forecast",
+                text = "Прогноз на 3 дня",
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Bold
             )
 
             Spacer(modifier = Modifier.height(12.dp))
 
             forecastDays.forEachIndexed { index, day ->
-                DailyForecastItem(day = day)
+                DailyForecastItem(day = day, isToday = index == 0)
                 if (index < forecastDays.size - 1) {
                     Divider(
                         modifier = Modifier.padding(vertical = 8.dp),
-                        thickness = 1.dp,
                         color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
                     )
                 }
@@ -267,48 +465,50 @@ fun ThreeDayForecastSection(forecastDays: List<WeatherResponse.ForecastDay>) {
 }
 
 @Composable
-fun DailyForecastItem(day: WeatherResponse.ForecastDay) {
+fun DailyForecastItem(day: WeatherResponse.ForecastDay, isToday: Boolean) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Date
-        Text(
-            text = formatDate(day.date),
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f)
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = if (isToday) "Сегодня" else formatDate(day.date),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = translateCondition(day.day.condition.text),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
 
-        Spacer(modifier = Modifier.width(8.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = getWeatherEmoji(day.day.condition.text),
+                style = MaterialTheme.typography.titleLarge
+            )
 
-        // Weather icon
-        Text(
-            text = getWeatherEmoji(day.day.condition.text),
-            style = MaterialTheme.typography.bodyLarge
-        )
-
-        Spacer(modifier = Modifier.width(16.dp))
-
-        // Weather condition
-        Text(
-            text = day.day.condition.text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1.5f),
-            maxLines = 1
-        )
-
-        Spacer(modifier = Modifier.width(16.dp))
-
-        // Temperature range
-        Text(
-            text = "${day.day.minTempC.toInt()}° / ${day.day.maxTempC.toInt()}°",
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium
-        )
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = "${day.day.maxTempC.toInt()}°",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "${day.day.minTempC.toInt()}°",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 }
 
@@ -323,36 +523,40 @@ fun ErrorScreen(message: String, onRetry: () -> Unit) {
             modifier = Modifier.padding(24.dp)
         ) {
             Text(
-                text = "Unable to load weather data",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Medium
+                text = "😕",
+                style = MaterialTheme.typography.displayMedium
             )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = "Не удалось загрузить погоду",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                textAlign = TextAlign.Center
             )
-
             Spacer(modifier = Modifier.height(24.dp))
-
             Button(
                 onClick = onRetry,
                 modifier = Modifier.height(48.dp)
             ) {
-                Text(
-                    text = "Try Again",
-                    style = MaterialTheme.typography.bodyLarge
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Попробовать снова")
             }
         }
     }
 }
 
-// Utility functions
 private fun formatTime(dateTime: String): String {
     return try {
         dateTime.substring(11, 16)
@@ -363,10 +567,10 @@ private fun formatTime(dateTime: String): String {
 
 private fun formatDate(dateString: String): String {
     return try {
-        val inputFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-        val outputFormat = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
+        val inputFormat = SimpleDateFormat("yyyy-MM-dd", Locale("ru"))
+        val outputFormat = SimpleDateFormat("EEE, d MMM", Locale("ru"))
         val date = inputFormat.parse(dateString)
-        outputFormat.format(date ?: Date())
+        outputFormat.format(date ?: Date()).replaceFirstChar { it.uppercase() }
     } catch (e: Exception) {
         dateString
     }
@@ -387,5 +591,24 @@ private fun getWeatherEmoji(condition: String): String {
         condition.contains("mist", ignoreCase = true) -> "🌫️"
         condition.contains("wind", ignoreCase = true) -> "💨"
         else -> "🌈"
+    }
+}
+
+private fun translateCondition(condition: String): String {
+    return when {
+        condition.contains("sunny", ignoreCase = true) -> "Солнечно"
+        condition.contains("clear", ignoreCase = true) -> "Ясно"
+        condition.contains("partly cloudy", ignoreCase = true) -> "Переменная облачность"
+        condition.contains("cloud", ignoreCase = true) -> "Облачно"
+        condition.contains("overcast", ignoreCase = true) -> "Пасмурно"
+        condition.contains("rain", ignoreCase = true) -> "Дождь"
+        condition.contains("drizzle", ignoreCase = true) -> "Морось"
+        condition.contains("snow", ignoreCase = true) -> "Снег"
+        condition.contains("storm", ignoreCase = true) -> "Гроза"
+        condition.contains("thunder", ignoreCase = true) -> "Гроза"
+        condition.contains("fog", ignoreCase = true) -> "Туман"
+        condition.contains("mist", ignoreCase = true) -> "Дымка"
+        condition.contains("wind", ignoreCase = true) -> "Ветрено"
+        else -> condition
     }
 }
